@@ -62,7 +62,7 @@ Gán chân **tạm** (firmware đang dùng, gom trong `firmware/src/pins.h`) —
 | Gate MOSFET bơm (`PUMP_PIN`) | 4 | HIGH = bơm chạy; firmware kéo LOW ngay đầu `setup()` |
 | I2C SDA (`I2C_SDA`) | 5 | DS3231 `0x68` + AT24C32 `0x57`, 100 kHz |
 | I2C SCL (`I2C_SCL`) | 6 | |
-| LED onboard (`LED_PIN`) | 8 | Active-LOW; nháy nhanh trong cửa sổ BOOT, sáng liên tục khi ở chế độ cấu hình |
+| LED onboard (`LED_PIN`) | 8 | Active-LOW; nháy nhanh trong cửa sổ BOOT, sáng liên tục khi ở chế độ cấu hình hoặc khi đang giữ BOOT |
 | Nút BOOT (`BOOT_BUTTON_PIN`) | 9 | Active-LOW, `INPUT_PULLUP` |
 
 ## Setup / cấu hình WiFi
@@ -73,7 +73,7 @@ Vào chế độ cấu hình khi:
 - **Reboot kèm nút BOOT**: nhấn-thả RESET (hoặc cắm lại điện), **sau đó bắt đầu nhấn** nút BOOT (GPIO9) trong **5 giây đầu** (LED chớp nhanh) và **giữ liên tục 3 giây** (LED sáng liên tục khi đang giữ). Đã bắt đầu giữ trong cửa sổ thì vẫn tính đủ 3 giây dù quá 5 giây.
 - **Lệnh `setup` qua Serial**: gõ `setup` + Enter trong `pio device monitor` ⇒ tắt bơm, khởi động lại thẳng vào chế độ cấu hình (cờ trong RTC memory, mất khi mất điện).
   - Không giữ BOOT *trong lúc* nhấn RESET/cắm điện — GPIO9 là chân strapping, chip sẽ vào chế độ nạp ROM chứ không chạy firmware.
-  - Chỉ kiểm tra nút BOOT trong cửa sổ lúc boot; khi đang chạy, nhấn BOOT không có tác dụng.
+  - Sau cửa sổ lúc boot, giữ BOOT 3 giây là **bật/tắt bơm bằng tay** (xem "Bật/tắt bơm bằng tay" trong "Scheduler & an toàn bơm"), không vào chế độ cấu hình.
 - **Mất WiFi không tự mở AP** — thiết bị chỉ tiếp tục thử nối lại và tưới theo lịch cache (failsafe). Đổi mật khẩu WiFi nhà ⇒ vào setup bằng reboot + BOOT.
 
 Quy trình:
@@ -94,6 +94,7 @@ Scheduler bơm vẫn chạy bình thường trong lúc ở chế độ cấu hì
 |---|---|
 | Cửa sổ 5 giây lúc boot (chờ giữ BOOT) | chớp rất nhanh 100 ms; **sáng liên tục khi đang giữ BOOT** |
 | Chế độ cấu hình (portal) | sáng liên tục |
+| Đang giữ BOOT lúc chạy thường (chưa đủ 3 giây) | sáng liên tục |
 | Bơm đang chạy | chớp nhanh 150 ms sáng / 150 ms tắt |
 | Chưa có giờ hợp lệ (không tưới được) | chớp đôi mỗi 2 giây |
 | Đang kết nối / mất WiFi | chớp dài 1 giây sáng / 1 giây tắt |
@@ -163,11 +164,11 @@ ESP gửi JSON không khoảng trắng, khoá theo đúng thứ tự trên (`tem
 | `type` | `at` | `reason` | Ý nghĩa |
 |---|---|---|---|
 | `start` | lúc bật bơm | — (không có khoá) | Bơm bật, kể cả tưới bù sau mất điện / khi nhận lịch mới. |
-| `stop` | lúc tắt bơm | `done` \| `capped` \| `abort` | Bơm tắt. `done`: chạy hết duration. `capped`: phiên bị cắt ở hard-cap 30 phút (duration của mốc > 1800 s). `abort`: kết thúc giữa chừng vì đồng hồ không dùng được hoặc sắp chủ động khởi động lại — `at` = lúc bật + thời gian monotonic đã chạy. |
+| `stop` | lúc tắt bơm | `done` \| `capped` \| `abort` \| `manual` | Bơm tắt. `done`: chạy hết duration. `capped`: phiên bị cắt ở hard-cap 30 phút (duration của mốc > 1800 s; phiên bật tay luôn kết thúc bằng `capped` nếu không ai tắt). `manual`: tắt bằng tay (giữ nút BOOT 3 giây) — phiên tay hoặc phiên theo lịch. `abort`: kết thúc giữa chừng vì đồng hồ không dùng được hoặc sắp chủ động khởi động lại — `at` = lúc bật + thời gian monotonic đã chạy. |
 | `skipped` | mốc bị bỏ (giờ của mốc, không phải lúc xét) | `rest` \| `busy` | Mốc tới giờ nhưng **không bật bơm**. `rest`: chưa nghỉ đủ 3 phút từ lần tắt trước. `busy`: bơm đang chạy phiên khác. |
 
 - `at`: giờ VN dạng `YYYY-MM-DDTHH:MM:SS+07:00`.
-- `source`: `normal` (dòng 1) | `today` (dòng 2) | `failsafe` (phiên chạy khi lần fetch gần nhất bị lỗi — mất mạng / server lỗi — dù lịch cache đang dùng là dòng 1 hay dòng 2). `start` và `stop` của cùng một phiên luôn cùng `source`.
+- `source`: `normal` (dòng 1) | `today` (dòng 2) | `failsafe` (phiên chạy khi lần fetch gần nhất bị lỗi — mất mạng / server lỗi — dù lịch cache đang dùng là dòng 1 hay dòng 2) | `manual` (phiên bật bằng tay — giữ nút BOOT 3 giây). `start` và `stop` của cùng một phiên luôn cùng `source`.
 - Một phiên bình thường = `start` rồi `stop`. Phiên bị mất điện giữa chừng chỉ có `start` (không có `stop`); phần tưới bù sau đó là một cặp `start`/`stop` mới. Ở chế độ RAM (không có AT24C32), event chưa gửi mất khi mất điện / reset.
 
 **Response** (HTTP 200, `text/plain`) là lịch tưới, đúng 2 dòng:
@@ -214,7 +215,7 @@ Lỗi POST / timeout / status ≠ 200 ⇒ ESP giữ lịch cache, thử lại �
 ## Scheduler & an toàn bơm
 
 - Mỗi giây so giờ **đồng hồ hệ thống** (không đọc I2C) với lịch hiện hành; đến mốc thì bật bơm, tắt sau duration.
-- **Mỗi lần bơm đổi trạng thái ghi một event**: bật ⇒ `start`, tắt ⇒ `stop` (`reason` `done` / `capped` / `abort`); mốc bị bỏ ⇒ `skipped`. Tối đa 1 event mỗi tick (giây); `start` của phiên sau không bao giờ cùng tick với `stop` của phiên trước. Có event ⇒ báo network task gửi heartbeat sau ~3 s.
+- **Mỗi lần bơm đổi trạng thái ghi một event**: bật ⇒ `start`, tắt ⇒ `stop` (`reason` `done` / `capped` / `abort` / `manual`); mốc bị bỏ ⇒ `skipped`. Tối đa 1 event mỗi tick (giây); `start` của phiên sau không bao giờ cùng tick với `stop` của phiên trước. Có event ⇒ báo network task gửi heartbeat sau ~3 s.
 - **Hard-cap 30 phút/phiên** — duration lớn hơn bị cắt còn 30 phút (bơm rửa xe không nên chạy liên tục lâu hơn); phiên bị cắt kết thúc bằng `stop` reason `capped`.
 - **Nghỉ tối thiểu 3 phút** giữa hai lần bật bơm (chống bật/tắt dồn dập — kẻ thù chính của tuổi thọ bơm).
   - Mốc tới giờ mà chưa nghỉ đủ 3 phút ⇒ **bỏ mốc** (không hoãn), ghi event `skipped` reason `rest`.
@@ -225,7 +226,12 @@ Lỗi POST / timeout / status ≠ 200 ⇒ ESP giữ lịch cache, thử lại �
 - **Tưới bù**: khi boot hoặc khi nhận lịch mới, nếu thời điểm hiện tại nằm trong khung `[mốc, mốc + duration)` của một mốc và bơm đang tắt ⇒ bật cho **phần thời gian còn lại** (vẫn qua quy tắc nghỉ và hard-cap), ghi `start` như phiên thường. Mốc đã qua hẳn khung ⇒ không bù.
   - Vd. mất điện lúc 07:03 giữa phiên 07:00–07:05, có điện lại 07:04 ⇒ tưới tiếp 1 phút. (Tắt do mất điện không ghi "thời điểm tắt bơm", nên quy tắc nghỉ không chặn phần bù này.)
   - Phiên bị mất điện chỉ có event `start` (không có `stop`); phần bù là cặp `start` 07:04 / `stop` 07:05 mới.
-- Mọi lần bật/tắt (kể cả bị cap, tưới bù, abort) và mốc bị bỏ đều nằm trong `events` của heartbeat.
+- **Bật/tắt bơm bằng tay** — sau cửa sổ boot, giữ nút BOOT liên tục **3 giây** (LED sáng liên tục khi đang giữ):
+  - Bơm đang tắt ⇒ bật phiên tay (`start` source `manual`), **không** qua quy tắc nghỉ; tự tắt sau hard-cap 30 phút (`stop` reason `capped`).
+  - Bơm đang chạy (phiên tay hoặc theo lịch) ⇒ tắt ngay, `stop` reason `manual` (giữ `source` của phiên). Mốc của phiên lịch bị tắt không chạy lại. Lần tắt này tính cho quy tắc nghỉ của mốc kế tiếp.
+  - Mốc tới giờ khi phiên tay đang chạy ⇒ `skipped` reason `busy` như thường.
+  - Cần đồng hồ hợp lệ (event cần giờ thật) — chưa có giờ thì giữ nút không làm gì, chỉ ghi log. Phải nhả rồi giữ lại mới bật/tắt lần nữa; nút còn bị giữ từ cửa sổ boot bị bỏ qua tới khi nhả. Không có tác dụng ở chế độ cấu hình.
+- Mọi lần bật/tắt (kể cả bị cap, tưới bù, abort, bật/tắt tay) và mốc bị bỏ đều nằm trong `events` của heartbeat.
 - **Watchdog** — thiết bị không bao giờ được treo im lặng rồi lỡ mốc tưới:
   - Vòng lặp chính (scheduler bơm; ở chế độ cấu hình là vòng lặp portal) nằm trong task watchdog của ESP-IDF, timeout **10 s**: quá hạn không nuôi ⇒ panic ⇒ reset, bơm tắt ngay lúc boot. Watchdog bật cuối `setup()`, sau cửa sổ nút BOOT 5 s và khởi tạo module.
   - Network task **không** nằm trong watchdog (một lần POST HTTPS có thể chặn ~30 s hợp lệ, mỗi pha tới 10 s); thay vào đó mỗi vòng lặp nó đóng dấu "còn sống". Dấu cũ hơn **180 s** ⇒ log một dòng rồi khởi động lại — nhưng **chỉ khi bơm đang tắt**; bơm đang chạy thì chờ hết phiên (tưới được ưu tiên).
@@ -285,7 +291,7 @@ Cấu hình (WiFi, Server URL, Token) **luôn ở NVS**, không bao giờ chép 
 |---|---|
 | `0x0000` | Header queue `{u16 magic = 0x4E43, u16 head, u16 count}` |
 | `0x0008` | `u32 lastStop` (giờ VN, epoch; 0 = chưa từng) |
-| `0x0010`–`0x07DF` | 200 record × 10 B `{u32 at, u8 type, u8 source, u8 reason, 3 B dự trữ = 0}` — `at` là giờ VN (epoch); `type` 0 start / 1 stop / 2 skipped; `source` 0 normal / 1 today / 2 failsafe; `reason` 0 không có / 1 done / 2 capped / 3 abort / 4 rest / 5 busy |
+| `0x0010`–`0x07DF` | 200 record × 10 B `{u32 at, u8 type, u8 source, u8 reason, 3 B dự trữ = 0}` — `at` là giờ VN (epoch); `type` 0 start / 1 stop / 2 skipped; `source` 0 normal / 1 today / 2 failsafe / 3 manual; `reason` 0 không có / 1 done / 2 capped / 3 abort / 4 rest / 5 busy / 6 manual |
 | `0x07E0`–`0x07FF` | Trống |
 | `0x0800`–`0x0C0A` | Lịch cache: header 12 B `{u16 magic = 0x5343, u16 len, u32 fetchDay, u32 crc}` + body `len` byte (1 ≤ len ≤ 1023, không chứa `\0`) |
 | `0x0C0B`–`0x0FFF` | Trống |

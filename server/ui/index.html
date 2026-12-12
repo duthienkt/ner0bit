@@ -392,13 +392,14 @@ footer { padding: 24px 0 40px; font-size: 13px; color: var(--ink-soft); }
   var VN_OFFSET = 7 * 3600 * 1000;
   var WEEKDAYS = ['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
   var EVENT_TYPE = { start: 'Bật bơm', stop: 'Tắt bơm', skipped: 'Bỏ mốc' };
-  var EVENT_SOURCE = { normal: 'lịch hằng ngày', today: 'lịch riêng', failsafe: 'lịch dự phòng (lần lấy lịch gần nhất bị lỗi)' };
+  var EVENT_SOURCE = { normal: 'lịch hằng ngày', today: 'lịch riêng', failsafe: 'lịch dự phòng (lần lấy lịch gần nhất bị lỗi)', manual: 'bật tay (nút BOOT)' };
   var EVENT_REASON = {
     done: 'tưới đủ thời lượng',
-    capped: 'bị cắt ở giới hạn 30 phút',
+    capped: 'hết giới hạn 30 phút',
     abort: 'dừng giữa chừng (đồng hồ lỗi hoặc thiết bị khởi động lại)',
     rest: 'chưa nghỉ đủ 3 phút từ lần tắt trước',
-    busy: 'bơm đang chạy phiên khác'
+    busy: 'bơm đang chạy phiên khác',
+    manual: 'tắt tay (nút BOOT)'
   };
   var MODULE = {
     ok: ['Hoạt động', ''],

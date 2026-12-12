@@ -520,6 +520,84 @@ void test_abort_while_idle_is_noop() {
     TEST_ASSERT_FALSE(r.lastStopChanged);
 }
 
+// Bật tay (giữ nút BOOT 3 s): bật ngay, source manual, tự tắt ở hard cap (reason capped).
+void test_manual_start_runs_until_hard_cap() {
+    Scheduler s;
+    s.setFetchOk(true);  // không cần lịch
+    TickResult r = s.toggleManual(T(D, 9, 0, 0), 1000);
+    expectStart(r, T(D, 9, 0, 0), Source::Manual);
+    r = s.tick(T(D, 9, 29, 59), 1000 + kHardCap - 1);
+    TEST_ASSERT_TRUE(r.pumpOn);
+    TEST_ASSERT_FALSE(r.hasEvent);
+    r = s.tick(T(D, 9, 30, 0), 1000 + kHardCap);
+    expectStop(r, T(D, 9, 30, 0), Source::Manual, Reason::Capped);
+}
+
+// Hard cap của phiên tay cũng tính theo monotonic (đồng hồ nhảy lùi vẫn tắt đúng).
+void test_manual_stops_by_monotonic() {
+    Scheduler s;
+    TickResult r = s.toggleManual(T(D, 9, 0, 0), 1000);
+    expectStart(r, T(D, 9, 0, 0), Source::Manual);
+    r = s.tick(T(D, 8, 0, 0), 1000 + kHardCap);
+    expectStop(r, T(D, 8, 0, 0), Source::Manual, Reason::Capped);
+}
+
+// Giữ nút lần nữa khi đang bật tay ⇒ tắt ngay, reason manual, tính là một lần tắt.
+void test_manual_toggle_off() {
+    Scheduler s;
+    s.toggleManual(T(D, 9, 0, 0), 1000);
+    TickResult r = s.toggleManual(T(D, 9, 2, 0), 1120);
+    expectStop(r, T(D, 9, 2, 0), Source::Manual, Reason::Manual);
+    r = s.tick(T(D, 9, 2, 1), 1121);
+    TEST_ASSERT_FALSE(r.pumpOn);
+    TEST_ASSERT_FALSE(r.hasEvent);
+}
+
+// Giữ nút khi đang tưới theo lịch ⇒ dừng phiên lịch (giữ source của phiên), không chạy lại mốc đó.
+void test_manual_toggle_stops_scheduled_session() {
+    Scheduler s;
+    s.setSchedule(sch("25200:600"), D);
+    s.setFetchOk(true);
+    s.tick(T(D, 7, 0, 0), 100);
+    TickResult r = s.toggleManual(T(D, 7, 1, 0), 160);
+    expectStop(r, T(D, 7, 1, 0), Source::Normal, Reason::Manual);
+    r = s.tick(T(D, 7, 5, 0), 400);
+    TEST_ASSERT_FALSE(r.pumpOn);
+    TEST_ASSERT_FALSE(r.hasEvent);
+}
+
+// Bật tay không bị quy tắc nghỉ 3 phút chặn.
+void test_manual_start_ignores_rest() {
+    Scheduler s;
+    s.toggleManual(T(D, 9, 0, 0), 1000);
+    s.toggleManual(T(D, 9, 1, 0), 1060);
+    TickResult r = s.toggleManual(T(D, 9, 1, 10), 1070);
+    expectStart(r, T(D, 9, 1, 10), Source::Manual);
+}
+
+// Mốc lịch tới giờ khi đang bật tay ⇒ bỏ mốc, reason busy.
+void test_entry_due_during_manual_is_busy() {
+    Scheduler s;
+    s.setSchedule(sch("25200"), D);
+    s.setFetchOk(true);
+    s.toggleManual(T(D, 6, 59, 0), 1000);
+    TickResult r = s.tick(T(D, 7, 0, 0), 1060);
+    TEST_ASSERT_TRUE(r.pumpOn);
+    expectSkipped(r, T(D, 7, 0, 0), Source::Normal, Reason::Busy);
+}
+
+// Tắt tay áp quy tắc nghỉ cho mốc lịch kế tiếp.
+void test_manual_stop_applies_rest_to_next_entry() {
+    Scheduler s;
+    s.setSchedule(sch("25200"), D);
+    s.setFetchOk(true);
+    s.toggleManual(T(D, 6, 55, 0), 1000);
+    s.toggleManual(T(D, 6, 59, 0), 1240);
+    TickResult r = s.tick(T(D, 7, 0, 0), 1300);
+    TEST_ASSERT_FALSE(r.pumpOn);
+    expectSkipped(r, T(D, 7, 0, 0), Source::Normal, Reason::Rest);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_starts_at_entry_and_stops_after_duration);
@@ -557,5 +635,12 @@ int main() {
     RUN_TEST(test_abort_stop_clamped_to_session_duration);
     RUN_TEST(test_abort_capped_session_reason_abort);
     RUN_TEST(test_abort_while_idle_is_noop);
+    RUN_TEST(test_manual_start_runs_until_hard_cap);
+    RUN_TEST(test_manual_stops_by_monotonic);
+    RUN_TEST(test_manual_toggle_off);
+    RUN_TEST(test_manual_toggle_stops_scheduled_session);
+    RUN_TEST(test_manual_start_ignores_rest);
+    RUN_TEST(test_entry_due_during_manual_is_busy);
+    RUN_TEST(test_manual_stop_applies_rest_to_next_entry);
     return UNITY_END();
 }

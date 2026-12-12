@@ -109,6 +109,11 @@ uint32_t monoSec();
 // dùng được (!g_clockValid) ⇒ tắt bơm, kết thúc phiên đang chạy (Scheduler::abort) và bỏ tick.
 void schedulerTick();
 
+// Giữ nút BOOT 3 s lúc đang chạy: bơm đang chạy (phiên bất kỳ) ⇒ tắt; đang tắt ⇒ bật phiên tay,
+// tự tắt sau kHardCap (Scheduler::toggleManual). Cần đồng hồ hợp lệ (event cần giờ thật; không có
+// giờ thì tick kế tiếp cũng abort ngay) ⇒ false, không làm gì. Tự lấy g_lock.
+bool manualToggle();
+
 // Gọi ngay trước mọi lần chủ động restart (ESP.restart()): kết thúc phiên đang chạy
 // (event + lastStop ghi xuống storage) rồi tắt bơm. Tự lấy g_lock.
 void stopPumpForRestart();

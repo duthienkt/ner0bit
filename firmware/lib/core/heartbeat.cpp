@@ -40,6 +40,8 @@ static const char* sourceName(Source s) {
             return "today";
         case Source::Failsafe:
             return "failsafe";
+        case Source::Manual:
+            return "manual";
         case Source::Normal:
         default:
             return "normal";
@@ -70,6 +72,8 @@ static const char* reasonName(Reason r) {
             return "rest";
         case Reason::Busy:
             return "busy";
+        case Reason::Manual:
+            return "manual";
         case Reason::Done:
         default:
             return "done";
