@@ -11,6 +11,7 @@
 #include <esp_task_wdt.h>
 
 #include "config_store.h"
+#include "hold_button.h"
 #include "led_pattern.h"
 #include "net_task.h"
 #include "net_watch.h"
@@ -126,6 +127,7 @@ void setup() {
     sharedInit();
     pinMode(LED_PIN, OUTPUT);
     digitalWrite(LED_PIN, HIGH);
+    pinMode(BOOT_BUTTON_PIN, INPUT_PULLUP);  // cửa sổ boot + bật/tắt bơm tay trong loop()
 
     // 2. Cửa sổ 5 s: giữ BOOT ≥ 3 s ⇒ chế độ cấu hình.
     // Lệnh "setup" qua Serial ⇒ đã đặt cờ trước khi restart: vào thẳng setup, bỏ cửa sổ nút BOOT.
@@ -191,7 +193,7 @@ void setup() {
     if (!hasCfg || button) {
         nlogln(hasCfg ? "[main] vào chế độ cấu hình (nút BOOT)"
                               : "[main] chưa có cấu hình ⇒ chế độ cấu hình");
-        portal::run(hasCfg ? &s_cfg : nullptr);  // không return
+        portal::run(s_cfg, hasCfg);  // không return
     }
     startNetTask(s_cfg);
 }
@@ -220,13 +222,24 @@ static void pollSerialCommand() {
     }
 }
 
+// Giữ nút BOOT 3 s lúc đang chạy ⇒ bật/tắt bơm bằng tay. Trả true khi đang giữ (chưa đủ 3 s).
+static bool pollPumpButton() {
+    static HoldButton s_button;
+    if (s_button.update(millis(), digitalRead(BOOT_BUTTON_PIN) == LOW) && !manualToggle()) {
+        nlogln("[main] nút BOOT: chưa có giờ hợp lệ ⇒ không bật/tắt bơm tay được");
+    }
+    return s_button.holding();
+}
+
 void loop() {  // core nuôi watchdog trước mỗi lần gọi loop()
     schedulerTick();  // tự giới hạn 1 lần / 1000 ms
     pollSerialCommand();
+    const bool holding = pollPumpButton();
     checkNetTask();   // sau tick: pump::isOn() là trạng thái mới nhất
     // Đèn báo trạng thái (active-LOW): bơm chạy chớp nhanh, chưa có giờ chớp đôi, mất WiFi chớp
     // dài, bình thường nháy ngắn mỗi 5 s. Đọc trạng thái không cần g_lock (chỉ để hiển thị).
+    // Đang giữ nút BOOT: sáng liên tục báo đã nhận (như cửa sổ boot).
     const LedState led = pickLed(pump::isOn(), g_clockValid, WiFi.isConnected());
-    digitalWrite(LED_PIN, ledOn(led, millis()) ? LOW : HIGH);
+    digitalWrite(LED_PIN, holding || ledOn(led, millis()) ? LOW : HIGH);
     delay(20);
 }

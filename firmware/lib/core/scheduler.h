@@ -28,6 +28,10 @@ public:
     // một lần tắt (quy tắc nghỉ, lastStop). Mốc của phiên đã xử lý ⇒ không chạy lại. Không chạy ⇒
     // không làm gì.
     TickResult abort(uint32_t monoSec);
+    // Giữ nút BOOT 3 s. Đang chạy (bất kỳ source) ⇒ tắt ngay: Stop {at = now, reason Manual}, tính
+    // là một lần tắt. Không chạy ⇒ bật phiên Manual (bỏ qua quy tắc nghỉ), tự tắt sau kHardCap với
+    // reason Capped. Mốc tới giờ khi phiên tay đang chạy ⇒ Skipped Busy như thường.
+    TickResult toggleManual(uint32_t nowLocal, uint32_t monoSec);
 
 private:
     Schedule sched_{};
@@ -52,6 +56,8 @@ private:
     // Chọn dòng áp dụng cho ngày `day`; nullptr nếu ngày đó không có mốc nào.
     const Line* lineForDay(uint32_t day, Source& src) const;
     bool restViolated(uint32_t now, uint32_t mono) const;
+    // Kết thúc phiên đang chạy lúc `stop` (local): tính là một lần tắt, trả event Stop.
+    TickResult endRun(uint32_t stop, uint32_t mono, Reason reason);
 
     bool running_ = false;
     uint32_t startActual_ = 0;

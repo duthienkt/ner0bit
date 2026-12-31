@@ -19,15 +19,7 @@ TickResult Scheduler::tick(uint32_t now, uint32_t mono) {
 
     if (running_) {
         if (now >= stopAt_ || (uint32_t)(mono - monoStart_) >= runDur_) {
-            running_ = false;
-            lastStop_ = now;
-            haveRunStop_ = true;
-            monoLastStop_ = mono;
-            r.hasEvent = true;
-            r.event = Event{now, EventType::Stop, runSource_, runCapped_ ? Reason::Capped : Reason::Done};
-            r.lastStopChanged = true;
-            r.lastStop = now;
-            return r;
+            return endRun(now, mono, runCapped_ ? Reason::Capped : Reason::Done);
         }
         r.pumpOn = true;
         // Mốc tới giờ khi bơm đang chạy phiên khác ⇒ bỏ, báo "busy" (mỗi tick tối đa 1 event).
@@ -65,18 +57,44 @@ TickResult Scheduler::tick(uint32_t now, uint32_t mono) {
 }
 
 TickResult Scheduler::abort(uint32_t mono) {
-    TickResult r{};
-    r.lastStop = lastStop_;
-    if (!running_) return r;
+    if (!running_) {
+        TickResult r{};
+        r.lastStop = lastStop_;
+        return r;
+    }
     uint32_t ran = mono - monoStart_;
     if (ran > runDur_) ran = runDur_;
-    const uint32_t stop = startActual_ + ran;
+    return endRun(startActual_ + ran, mono, Reason::Abort);
+}
+
+TickResult Scheduler::toggleManual(uint32_t now, uint32_t mono) {
+    if (running_) return endRun(now, mono, Reason::Manual);
+    // Mốc đã tới giờ trước lúc bật tay đều đã được tick (mỗi giây) xử lý; đánh dấu để kiểm tra
+    // "busy" không quét lại mốc cũ (vd. ngay sau boot handledUpTo_ = 0 ⇒ mốc hôm qua).
+    if (handledUpTo_ < now) handledUpTo_ = now;
+    running_ = true;
+    startActual_ = now;
+    stopAt_ = now + kHardCap;
+    runDur_ = kHardCap;
+    monoStart_ = mono;
+    runSource_ = Source::Manual;
+    runCapped_ = true;  // phiên tay không có duration ⇒ hết kHardCap là bị cắt
+    TickResult r{};
+    r.lastStop = lastStop_;
+    r.pumpOn = true;
+    r.hasEvent = true;
+    r.event = Event{now, EventType::Start, Source::Manual, Reason::None};
+    return r;
+}
+
+TickResult Scheduler::endRun(uint32_t stop, uint32_t mono, Reason reason) {
     running_ = false;
     lastStop_ = stop;
     haveRunStop_ = true;
     monoLastStop_ = mono;
+    TickResult r{};
     r.hasEvent = true;
-    r.event = Event{stop, EventType::Stop, runSource_, Reason::Abort};
+    r.event = Event{stop, EventType::Stop, runSource_, reason};
     r.lastStopChanged = true;
     r.lastStop = stop;
     return r;

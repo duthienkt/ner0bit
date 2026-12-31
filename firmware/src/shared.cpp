@@ -355,6 +355,28 @@ void schedulerTick() {
     logEvent(r);
 }
 
+bool manualToggle() {
+    TickResult r;
+    bool switched;
+    {
+        SharedLock lock;
+        uint32_t now = 0;
+        if (!g_clockValid || !localNow(now)) return false;
+        r = g_sched.toggleManual(now, monoSec());
+        pump::set(r.pumpOn);
+        switched = persist(r);
+    }
+    if (r.hasEvent) notifyNetTask();
+    if (switched) logStorageFailover();
+    if (r.pumpOn) {
+        nlog("[sched] nút BOOT: bơm BẬT (tay, tự tắt sau %lu phút)\n", (unsigned long)(kHardCap / 60));
+    } else {
+        nlogln("[sched] nút BOOT: bơm TẮT (tay)");
+    }
+    logEvent(r);
+    return true;
+}
+
 void stopPumpForRestart() {
     TickResult r;
     bool switched;

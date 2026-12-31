@@ -176,6 +176,15 @@ void test_sources() {
     TEST_ASSERT_EQUAL_INT(1, countOccurrences(buf, "\"source\":\"failsafe\""));
 }
 
+// Phiên tay (nút BOOT): source "manual"; tắt bằng nút: reason "manual".
+void test_manual_source_and_reason() {
+    HeartbeatInfo h = info(false, 1);
+    Event e = ev(EventType::Stop, kDay + 60, Source::Manual, Reason::Manual);
+    char buf[512];
+    TEST_ASSERT_TRUE(buildHeartbeat(buf, sizeof(buf), h, &e, 1) > 0);
+    TEST_ASSERT_EQUAL_INT(1, countOccurrences(buf, "\"source\":\"manual\",\"reason\":\"manual\""));
+}
+
 void test_buffer_too_small_returns_0() {
     HeartbeatInfo h = info(false);
     char buf[50];
@@ -231,6 +240,7 @@ int main(int, char**) {
     RUN_TEST(test_events_exact);
     RUN_TEST(test_start_never_has_reason);
     RUN_TEST(test_sources);
+    RUN_TEST(test_manual_source_and_reason);
     RUN_TEST(test_buffer_too_small_returns_0);
     RUN_TEST(test_buffer_exact_fit_boundary);
     RUN_TEST(test_max_events_fits_buf_size);

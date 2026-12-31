@@ -197,6 +197,8 @@ func sourceText(s string) string {
 		return "lịch hôm nay"
 	case "failsafe":
 		return "failsafe"
+	case "manual":
+		return "bật tay"
 	default:
 		return "lịch thường"
 	}
@@ -214,6 +216,8 @@ func reasonText(r string) string {
 		return "bận — phiên khác đang chạy"
 	case "done":
 		return "hết phiên"
+	case "manual":
+		return "tắt tay"
 	default:
 		return "lý do không rõ"
 	}

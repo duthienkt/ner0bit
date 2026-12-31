@@ -1,1 +1,4 @@
 .pio/
+
+# Mật khẩu WiFi mặc định (mẫu: src/wifi_defaults.example.h)
+src/wifi_defaults.h

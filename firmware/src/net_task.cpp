@@ -27,7 +27,8 @@ namespace {
 constexpr const char* kFw = kFwVersion;
 constexpr uint32_t kTaskStack = 12 * 1024;      // byte (ESP-IDF tính stack theo byte)
 constexpr uint32_t kLoopMs = 1000;
-constexpr uint32_t kWifiRetryS = 30;            // chưa vào được WiFi ⇒ begin lại sau 30 s
+constexpr uint32_t kWifiTryS = 20;              // chưa vào được mạng này sau 20 s ⇒ thử mạng kế
+constexpr uint8_t kWifiScans = 3;               // số lần quét tối đa mỗi vòng
 constexpr uint32_t kHeartbeatS = 300;
 constexpr uint32_t kDrainS = 5;                 // 200 OK mà queue còn events ⇒ gửi tiếp sau 5 s
 constexpr uint32_t kEventDelayS = 3;            // có event mới ⇒ gửi sau 3 s (gộp các event kế)
@@ -35,6 +36,7 @@ constexpr uint32_t kNtpIntervalS = 6 * 3600;    // tinh chỉnh đồng hồ the
 constexpr uint32_t kHttpTimeoutMs = 10000;
 
 NetConfig s_cfg;
+WifiOrder s_wifiOrder;                          // vòng thử WiFi hiện tại
 char s_id[13];                                  // MAC STA, 12 hex chữ thường
 WiFiClientSecure* s_tls = nullptr;              // cấp một lần trên heap, dùng lại mỗi request
 WiFiClient* s_plain = nullptr;                  // cho Server URL http:// (chỉ dùng thử/demo)
@@ -68,10 +70,33 @@ void makeId() {
              mac[5]);
 }
 
-void wifiBegin() {
-    nlog("[net] WiFi: kết nối SSID \"%s\"\n", s_cfg.ssid);
-    WiFi.disconnect();
-    WiFi.begin(s_cfg.ssid, s_cfg.pass);
+// Thử mạng kế tiếp trong vòng; hết vòng ⇒ quét lại (chặn vài giây) và bắt đầu vòng mới.
+void wifiTryNext() {
+    WiFi.disconnect();  // đang kết nối dở thì không quét được
+    uint8_t i = 0;
+    if (!s_wifiOrder.next(i)) {
+        s_wifiOrder.begin(s_cfg.wifi.count);
+        // Một lần quét có thể sót AP dù sóng mạnh ⇒ chưa thấy mạng quen nào thì quét lại, đỡ mất
+        // kWifiTryS cho mỗi mạng không có ở đây.
+        bool seen = false;
+        for (uint8_t scan = 0; scan < kWifiScans && !seen; ++scan) {
+            const int n = WiFi.scanNetworks();
+            nlog("[net] WiFi: quét được %d mạng%s\n", n, n < 0 ? " (lỗi)" : "");
+            for (int k = 0; k < n; ++k) {
+                const String ssid = WiFi.SSID(k);
+                if (wifiFind(s_cfg.wifi, ssid.c_str()) < 0) continue;
+                seen = true;
+                s_wifiOrder.onScan(s_cfg.wifi, ssid.c_str(), (int)WiFi.RSSI(k));
+                nlog("[net] WiFi: thấy \"%s\" RSSI %d kênh %d\n", ssid.c_str(), (int)WiFi.RSSI(k),
+                     (int)WiFi.channel(k));
+            }
+            WiFi.scanDelete();
+        }
+        if (!s_wifiOrder.next(i)) return;  // danh sách rỗng
+    }
+    const WifiCred& w = s_cfg.wifi.item[i];
+    nlog("[net] WiFi: kết nối SSID \"%s\"\n", w.ssid);
+    WiFi.begin(w.ssid, w.pass);
 }
 
 // (Re)start SNTP. Lần sync kế tiếp do lwIP tự làm theo chu kỳ kNtpIntervalS.
@@ -410,8 +435,8 @@ void netTask(void*) {
 
     WiFi.persistent(false);  // không ghi đè cấu hình WiFi vào NVS mỗi lần begin
     WiFi.mode(WIFI_STA);     // chỉ STA — mất WiFi thì thử lại, không bao giờ mở AP
-    WiFi.setAutoReconnect(true);
-    wifiBegin();
+    WiFi.setAutoReconnect(false);  // tự chọn mạng (wifiTryNext), core không tự nối lại
+    wifiTryNext();
     s_aliveAt = monoSec();
 
     bool wasConnected = false;
@@ -447,21 +472,23 @@ void netTask(void*) {
                 wasConnected = false;
                 markFetchFailed();
                 nextHb = now + kHeartbeatS;
+                s_wifiOrder.clear();  // quét lại và nối ngay, không chờ hết hạn
+                lastBegin = now - kWifiTryS;
             } else if ((int32_t)(now - nextHb) >= 0) {
                 markFetchFailed();
                 nextHb = now + kHeartbeatS;
             }
-            if (elapsed(now, lastBegin, kWifiRetryS)) {
-                wifiBegin();
-                lastBegin = now;
+            if (elapsed(now, lastBegin, kWifiTryS)) {
+                wifiTryNext();
+                lastBegin = monoSec();  // sau khi quét: mỗi mạng có đủ kWifiTryS
             }
             continue;
         }
 
         if (!wasConnected) {
             wasConnected = true;
-            nlog("[net] WiFi: đã kết nối, IP %s, RSSI %d\n",
-                          WiFi.localIP().toString().c_str(), (int)WiFi.RSSI());
+            nlog("[net] WiFi: đã kết nối \"%s\", IP %s, RSSI %d\n",
+                          WiFi.SSID().c_str(), WiFi.localIP().toString().c_str(), (int)WiFi.RSSI());
             nextHb = now;  // heartbeat ngay khi có WiFi
         }
 
@@ -529,8 +556,7 @@ void notifyNetTask() {
 
 void startNetTask(const NetConfig& cfg) {
     s_cfg = cfg;
-    s_cfg.ssid[sizeof s_cfg.ssid - 1] = '\0';
-    s_cfg.pass[sizeof s_cfg.pass - 1] = '\0';
+    wifiSanitize(s_cfg.wifi);
     s_cfg.url[sizeof s_cfg.url - 1] = '\0';
     s_cfg.token[sizeof s_cfg.token - 1] = '\0';
     s_aliveAt = monoSec();  // trước khi tạo task: loop() có thể đọc ngay sau đó
