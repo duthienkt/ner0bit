@@ -79,12 +79,16 @@ Vào chế độ cấu hình khi:
 Quy trình:
 
 1. ESP phát WiFi `Ner0bit-Setup` (AP mode, **không mật khẩu**), captive portal tại `192.168.4.1`.
-2. Form điền: WiFi SSID, WiFi password, **Server URL** (`https://`, hoặc `http://` khi thử/demo), **Token**.
+2. Form gồm: danh sách WiFi đã lưu (tối đa 8, chỉ hiện tên; thêm/xoá từng mạng, lưu ngay), **Server URL** (`https://`, hoặc `http://` khi thử/demo), **Token**.
    - Lần setup đầu (chưa có cấu hình) **bắt buộc điền Token**.
-   - Đã có cấu hình: để trống password/Token ⇒ giữ giá trị cũ. Nhưng **đổi Server URL thì phải nhập lại Token** (AP không mật khẩu — không cho ai đó trỏ thiết bị sang server lạ để nhận token cũ).
-3. Lưu vào NVS, khởi động lại, nối WiFi nhà.
+   - Đã có cấu hình: để trống Token ⇒ giữ token cũ; nhập lại SSID đã lưu mà để trống password ⇒ giữ mật khẩu cũ. Nhưng **đổi Server URL thì phải nhập lại Token** (AP không mật khẩu — không cho ai đó trỏ thiết bị sang server lạ để nhận token cũ).
+3. Bấm "Lưu & khởi động lại": lưu vào NVS, khởi động lại, nối WiFi.
 
-Scheduler bơm vẫn chạy bình thường trong lúc ở chế độ cấu hình. Nếu đã có cấu hình cũ mà 10 phút không ai lưu form ⇒ tự reboot về chế độ thường với cấu hình cũ (tránh AP mở mãi khi lỡ vào setup).
+Chọn mạng: quét (chưa thấy mạng đã lưu nào thì quét lại, tối đa 3 lần), thử các mạng đã lưu theo sóng mạnh → yếu, mạng không thấy khi quét (có thể ẩn SSID) thử sau cùng; mỗi mạng 20 giây, hết danh sách thì quét lại. Mất kết nối ⇒ quét lại ngay. Đang nối được thì không tự chuyển sang mạng mạnh hơn. ESP32-C3 chỉ bắt 2.4 GHz.
+
+WiFi mặc định: chép `firmware/src/wifi_defaults.example.h` thành `wifi_defaults.h` (đã gitignore) rồi điền. Bộ này được nhập vào danh sách trong NVS một lần, và nhập lại (ghi đè mật khẩu trùng SSID) khi nội dung file đổi ⇒ mạng đã xoá trong portal không tự quay lại. Mật khẩu nằm dạng rõ trong `firmware.bin`: không chia sẻ file đó.
+
+Scheduler bơm vẫn chạy bình thường trong lúc ở chế độ cấu hình. Nếu đã có cấu hình cũ mà 10 phút không ai thao tác trên form (thêm/xoá WiFi, lưu) ⇒ tự reboot về chế độ thường với cấu hình cũ (tránh AP mở mãi khi lỡ vào setup).
 
 ## Đèn báo (LED onboard GPIO 8)
 
@@ -277,7 +281,7 @@ Cấu hình (WiFi, Server URL, Token) **luôn ở NVS**, không bao giờ chép 
 
 | Dữ liệu | Có AT24C32 (`at24c32: "ok"`) | Không có / hỏng AT24C32 |
 |---|---|---|
-| WiFi SSID/password, Server URL, Token | NVS | NVS |
+| Danh sách WiFi (SSID/password), Server URL, Token | NVS | NVS |
 | Queue events (ring buffer 200 × 10 B ≈ 2 KB) + lastStop | AT24C32 — giữ qua mất điện | RAM 4 KB (`RamStorage`, cùng layout và cùng code `EventQueue`) — mất khi reset (lastStop: bản sao `RTC_NOINIT` giữ qua reset mềm) |
 | Lịch cache | AT24C32 `0x0800` — ghi khi body hoặc ngày fetch đổi; **không ghi NVS** (lần lưu AT24C32 thành công đầu tiên mỗi lần boot xoá khoá `sched` / `fday` cũ trong NVS nếu có) | NVS — body ghi khi đổi; khoá `fday` (ngày fetch) **chỉ ghi khi body có dòng 2** (rỗng hoặc có mốc), nên không ghi flash mỗi ngày |
 

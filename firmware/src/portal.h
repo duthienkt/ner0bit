@@ -9,10 +9,11 @@ namespace portal {
 // Hết cửa sổ (hoặc phát hiện giữ nút) thì LED tắt.
 bool bootButtonHeld();
 
-// AP mở "Ner0bit-Setup" + DNS captive về 192.168.4.1 + form SSID / password / Server URL / Token.
-// current = cấu hình cũ (nullptr nếu chưa có): để trống password/token ⇒ giữ giá trị cũ;
-// có cấu hình cũ mà 10 phút không lưu ⇒ restart. Lưu ⇒ config::save rồi restart.
+// AP mở "Ner0bit-Setup" + DNS captive về 192.168.4.1 + form danh sách WiFi / Server URL / Token.
+// Thêm/xoá WiFi lưu ngay, không restart. "Lưu & khởi động lại" ⇒ config::save rồi restart.
+// cfg = những gì đang lưu; complete = đã đủ để chạy (config::load trả true): để trống token ⇒ giữ
+// token cũ, và 10 phút không thao tác ⇒ restart.
 // Scheduler bơm vẫn tick trong vòng lặp portal. Không bao giờ return.
-[[noreturn]] void run(const NetConfig* current);
+[[noreturn]] void run(const NetConfig& cfg, bool complete);
 
 }  // namespace portal

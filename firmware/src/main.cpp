@@ -193,7 +193,7 @@ void setup() {
     if (!hasCfg || button) {
         nlogln(hasCfg ? "[main] vào chế độ cấu hình (nút BOOT)"
                               : "[main] chưa có cấu hình ⇒ chế độ cấu hình");
-        portal::run(hasCfg ? &s_cfg : nullptr);  // không return
+        portal::run(s_cfg, hasCfg);  // không return
     }
     startNetTask(s_cfg);
 }
